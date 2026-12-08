@@ -1,82 +1,185 @@
 <?php
+session_set_cookie_params(
+    0,
+    '/',
+    '',
+    isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    true
+);
 session_start();
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+$fields = array('name', 'ic', 'email', 'age', 'gender', 'position', 'address', 'address2');
+
+function goBack()
+{
     header('Location: index.php');
     exit;
 }
 
-$requiredFields = array('name', 'email', 'age', 'gender', 'position', 'address', 'address2');
-$formIsValid = true;
+function connectDatabase()
+{
+    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    $connection = mysqli_connect('localhost', 'root', '', 'restaurantjob');
+    mysqli_set_charset($connection, 'utf8mb4');
+    return $connection;
+}
 
-foreach ($requiredFields as $field) {
-    if (!isset($_POST[$field]) || !is_string($_POST[$field]) || trim($_POST[$field]) === '') {
-        $formIsValid = false;
-        break;
+function formData($source, $fields)
+{
+    $data = array();
+    foreach ($fields as $field) {
+        $data[$field] = isset($source[$field]) && is_scalar($source[$field])
+            ? trim((string) $source[$field])
+            : '';
+    }
+    return $data;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    goBack();
+}
+
+if (isset($_POST['load_source'])) {
+    $data = array_fill_keys($fields, '');
+    $source = is_string($_POST['load_source']) ? $_POST['load_source'] : '';
+    $message = 'Tiada data ditemui.';
+    $messageType = 'info';
+
+    if ($source === 'session' && isset($_SESSION['form_data']) && is_array($_SESSION['form_data'])) {
+        $data = formData($_SESSION['form_data'], $fields);
+        $message = 'Data session dipaparkan.';
+    } elseif ($source === 'cookies' && isset($_COOKIE['application_data'])) {
+        $savedCookie = is_string($_COOKIE['application_data'])
+            ? json_decode($_COOKIE['application_data'], true)
+            : null;
+        if (is_array($savedCookie) && json_last_error() === JSON_ERROR_NONE) {
+            $data = formData($savedCookie, $fields);
+            $message = 'Data cookies dipaparkan.';
+        } else {
+            $message = 'Data cookies tidak sah.';
+            $messageType = 'danger';
+        }
+    } elseif ($source === 'mysql') {
+        try {
+            $connection = connectDatabase();
+            $result = mysqli_query(
+                $connection,
+                'SELECT name, ic, email, age, gender, `position`, address, address2
+                 FROM applications ORDER BY id ASC LIMIT 1'
+            );
+            $row = mysqli_fetch_assoc($result);
+            mysqli_free_result($result);
+            mysqli_close($connection);
+
+            if ($row) {
+                $data = formData($row, $fields);
+                $message = 'Data MySQL dipaparkan.';
+            }
+        } catch (mysqli_sql_exception $exception) {
+            error_log('Database error loading application: ' . $exception->getMessage());
+            $message = 'Data MySQL tidak dapat dibaca sekarang.';
+            $messageType = 'danger';
+        }
+    } elseif (!in_array($source, array('session', 'cookies'), true)) {
+        $message = 'Pilihan sumber data tidak sah.';
+        $messageType = 'danger';
+    }
+
+    $_SESSION['form_data'] = $data;
+    unset($_SESSION['form_errors']);
+    $_SESSION['flash_message'] = array('type' => $messageType, 'text' => $message);
+    goBack();
+}
+
+$data = formData($_POST, $fields);
+$errors = array();
+$requiredMessages = array(
+    'name' => 'Sila isi nama penuh.',
+    'ic' => 'Sila isi nombor kad pengenalan.',
+    'email' => 'Sila isi alamat e-mel.',
+    'age' => 'Sila isi umur.',
+    'gender' => 'Sila pilih jantina.',
+    'position' => 'Sila pilih jawatan.',
+    'address' => 'Sila isi alamat.',
+    'address2' => 'Sila isi alamat kedua.'
+);
+
+foreach ($requiredMessages as $field => $text) {
+    if ($data[$field] === '') {
+        $errors[$field] = $text;
     }
 }
-
-if ($formIsValid) {
-    $age = filter_var($_POST['age'], FILTER_VALIDATE_INT);
-    $formIsValid = filter_var(trim($_POST['email']), FILTER_VALIDATE_EMAIL) !== false
-        && $age !== false
-        && $age >= 0
-        && $age <= 255
-        && in_array($_POST['gender'], array('male', 'female'), true)
-        && in_array($_POST['position'], array('chef', 'Waiter', 'manager'), true);
+if ($data['ic'] !== '' && !ctype_digit($data['ic'])) {
+    $errors['ic'] = 'Nombor kad pengenalan mestilah angka semata-mata.';
+} elseif ($data['ic'] !== '' && strlen($data['ic']) !== 12) {
+    $errors['ic'] = 'Nombor kad pengenalan mestilah 12 digit.';
+}
+if ($data['email'] !== '' && filter_var($data['email'], FILTER_VALIDATE_EMAIL) === false) {
+    $errors['email'] = 'Alamat e-mel tidak lengkap atau tidak sah.';
+}
+if ($data['age'] !== '' && !ctype_digit($data['age'])) {
+    $errors['age'] = 'Umur mestilah angka sahaja.';
+} elseif ($data['age'] !== '' && (int) $data['age'] > 255) {
+    $errors['age'] = 'Umur mestilah antara 0 hingga 255.';
+}
+if ($data['gender'] !== '' && !in_array($data['gender'], array('male', 'female'), true)) {
+    $errors['gender'] = 'Sila pilih jantina yang sah.';
+}
+if ($data['position'] !== '' && !in_array($data['position'], array('chef', 'Waiter', 'manager'), true)) {
+    $errors['position'] = 'Sila pilih jawatan yang sah.';
 }
 
-if ($formIsValid) {
-    try {
-        mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-        $conn = mysqli_connect("localhost", "root", "", "restaurantjob");
-        mysqli_set_charset($conn, "utf8mb4");
+if ($errors) {
+    $_SESSION['form_data'] = $data;
+    $_SESSION['form_errors'] = $errors;
+    goBack();
+}
 
+$cookieValue = json_encode($data);
+if ($cookieValue === false) {
+    $_SESSION['form_data'] = $data;
+    $_SESSION['flash_message'] = array('type' => 'danger', 'text' => 'Data borang tidak dapat diproses.');
+    goBack();
+}
+
+try {
+    $connection = connectDatabase();
+    $result = mysqli_query($connection, 'SELECT id FROM applications ORDER BY id ASC LIMIT 1');
+    $existing = mysqli_fetch_assoc($result);
+    mysqli_free_result($result);
+    $age = (int) $data['age'];
+
+    if ($existing) {
         $statement = mysqli_prepare(
-            $conn,
-            'INSERT INTO applications (name, email, age, gender, `position`, address, address2)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
+            $connection,
+            'UPDATE applications SET name=?, ic=?, email=?, age=?, gender=?, `position`=?, address=?, address2=? WHERE id=?'
         );
-
-        $name = trim($_POST['name']);
-        $email = trim($_POST['email']);
-        $gender = $_POST['gender'];
-        $position = $_POST['position'];
-        $address = trim($_POST['address']);
-        $address2 = trim($_POST['address2']);
-
-        mysqli_stmt_bind_param(
-            $statement,
-            'ssissss',
-            $name,
-            $email,
-            $age,
-            $gender,
-            $position,
-            $address,
-            $address2
+        $id = (int) $existing['id'];
+        mysqli_stmt_bind_param($statement, 'sssissssi', $data['name'], $data['ic'], $data['email'], $age, $data['gender'], $data['position'], $data['address'], $data['address2'], $id);
+    } else {
+        $statement = mysqli_prepare(
+            $connection,
+            'INSERT INTO applications (name, ic, email, age, gender, `position`, address, address2) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        mysqli_stmt_execute($statement);
-        mysqli_stmt_close($statement);
-        mysqli_close($conn);
-
-        $_SESSION['flash_message'] = array(
-            'type' => 'success',
-            'text' => 'Your application was submitted successfully.'
-        );
-    } catch (mysqli_sql_exception $exception) {
-        error_log('Database error while saving job application: ' . $exception->getMessage());
-        $_SESSION['flash_message'] = array(
-            'type' => 'danger',
-            'text' => 'We could not save your application right now. Please try again later.'
-        );
+        mysqli_stmt_bind_param($statement, 'sssissss', $data['name'], $data['ic'], $data['email'], $age, $data['gender'], $data['position'], $data['address'], $data['address2']);
     }
-} else {
-    $_SESSION['flash_message'] = array(
-        'type' => 'danger',
-        'text' => 'Please complete all required fields with valid values.'
-    );
+
+    mysqli_stmt_execute($statement);
+    mysqli_stmt_close($statement);
+    mysqli_close($connection);
+
+    $_SESSION['form_data'] = $data;
+    unset($_SESSION['form_errors']);
+    $_SESSION['flash_message'] = array('type' => 'success', 'text' => 'Permohonan berjaya disimpan.');
+    $secureCookie = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+    if (!setcookie('application_data', $cookieValue, time() + 120, '/', '', $secureCookie, true)) {
+        error_log('Could not set application data cookie.');
+        $_SESSION['flash_message'] = array('type' => 'danger', 'text' => 'MySQL dan session disimpan, tetapi cookies gagal disimpan.');
+    }
+} catch (mysqli_sql_exception $exception) {
+    error_log('Database error saving application: ' . $exception->getMessage());
+    $_SESSION['form_data'] = $data;
+    $_SESSION['flash_message'] = array('type' => 'danger', 'text' => 'Permohonan tidak dapat disimpan ke MySQL sekarang.');
 }
 
-header('Location: index.php');
-exit;
+goBack();
