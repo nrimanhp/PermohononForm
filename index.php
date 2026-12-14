@@ -13,14 +13,16 @@ function escapeHtml($value)
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
 
-$formData = isset($_SESSION['form_data']) && is_array($_SESSION['form_data'])
-    ? $_SESSION['form_data']
-    : array();
+$formData = isset($_SESSION['view_data']) && is_array($_SESSION['view_data'])
+    ? $_SESSION['view_data']
+    : (isset($_SESSION['form_data']) && is_array($_SESSION['form_data'])
+        ? $_SESSION['form_data']
+        : array());
 $errors = isset($_SESSION['form_errors']) && is_array($_SESSION['form_errors'])
     ? $_SESSION['form_errors']
     : array();
 $message = isset($_SESSION['flash_message']) ? $_SESSION['flash_message'] : null;
-unset($_SESSION['form_errors'], $_SESSION['flash_message']);
+unset($_SESSION['view_data'], $_SESSION['form_errors'], $_SESSION['flash_message']);
 
 function valueFor($formData, $field)
 {

@@ -35,29 +35,31 @@ function formData($source, $fields)
     return $data;
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+if (!isset($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'POST') {
     goBack();
 }
 
-if (isset($_POST['load_source'])) {
+if (isset($_POST['load_source']) && is_string($_POST['load_source'])) {
     $data = array_fill_keys($fields, '');
-    $source = is_string($_POST['load_source']) ? $_POST['load_source'] : '';
+    $source = $_POST['load_source'];
     $message = 'Tiada data ditemui.';
     $messageType = 'info';
 
-    if ($source === 'session' && isset($_SESSION['form_data']) && is_array($_SESSION['form_data'])) {
-        $data = formData($_SESSION['form_data'], $fields);
-        $message = 'Data session dipaparkan.';
-    } elseif ($source === 'cookies' && isset($_COOKIE['application_data'])) {
-        $savedCookie = is_string($_COOKIE['application_data'])
-            ? json_decode($_COOKIE['application_data'], true)
-            : null;
-        if (is_array($savedCookie) && json_last_error() === JSON_ERROR_NONE) {
-            $data = formData($savedCookie, $fields);
-            $message = 'Data cookies dipaparkan.';
-        } else {
-            $message = 'Data cookies tidak sah.';
-            $messageType = 'danger';
+    if ($source === 'session') {
+        if (isset($_SESSION['form_data']) && is_array($_SESSION['form_data'])) {
+            $data = formData($_SESSION['form_data'], $fields);
+            $message = 'Data session dipaparkan.';
+        }
+    } elseif ($source === 'cookies') {
+        if (isset($_COOKIE['application_data']) && is_string($_COOKIE['application_data'])) {
+            $savedCookie = json_decode($_COOKIE['application_data'], true);
+            if (is_array($savedCookie) && json_last_error() === JSON_ERROR_NONE) {
+                $data = formData($savedCookie, $fields);
+                $message = 'Data cookies dipaparkan.';
+            } else {
+                $message = 'Data cookies tidak sah.';
+                $messageType = 'danger';
+            }
         }
     } elseif ($source === 'mysql') {
         try {
@@ -71,7 +73,7 @@ if (isset($_POST['load_source'])) {
             mysqli_free_result($result);
             mysqli_close($connection);
 
-            if ($row) {
+            if (is_array($row)) {
                 $data = formData($row, $fields);
                 $message = 'Data MySQL dipaparkan.';
             }
@@ -80,12 +82,12 @@ if (isset($_POST['load_source'])) {
             $message = 'Data MySQL tidak dapat dibaca sekarang.';
             $messageType = 'danger';
         }
-    } elseif (!in_array($source, array('session', 'cookies'), true)) {
+    } else {
         $message = 'Pilihan sumber data tidak sah.';
         $messageType = 'danger';
     }
 
-    $_SESSION['form_data'] = $data;
+    $_SESSION['view_data'] = $data;
     unset($_SESSION['form_errors']);
     $_SESSION['flash_message'] = array('type' => $messageType, 'text' => $message);
     goBack();
@@ -119,7 +121,7 @@ if ($data['email'] !== '' && filter_var($data['email'], FILTER_VALIDATE_EMAIL) =
 }
 if ($data['age'] !== '' && !ctype_digit($data['age'])) {
     $errors['age'] = 'Umur mestilah angka sahaja.';
-} elseif ($data['age'] !== '' && (int) $data['age'] > 255) {
+} elseif ($data['age'] !== '' && ((int) $data['age'] < 0 || (int) $data['age'] > 255)) {
     $errors['age'] = 'Umur mestilah antara 0 hingga 255.';
 }
 if ($data['gender'] !== '' && !in_array($data['gender'], array('male', 'female'), true)) {
