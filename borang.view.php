@@ -10,13 +10,14 @@
 <main class="container py-5">
     <div class="row justify-content-center">
         <div class="col-12 col-md-8 col-lg-7">
-            <h1 class="h2 mb-4">Job Application</h1>
-
             <form action="proses.php" method="post" novalidate>
-                <div class="d-flex gap-2 mb-4">
-                    <button class="btn btn-outline-primary" type="submit" name="load_source" value="session">Session</button>
-                    <button class="btn btn-outline-primary" type="submit" name="load_source" value="cookies">Cookies</button>
-                    <button class="btn btn-outline-primary" type="submit" name="load_source" value="mysql">MySQL</button>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+                    <h1 class="h2 mb-0">Job Application</h1>
+                    <div class="d-flex gap-2 ms-auto">
+                        <button class="btn btn-outline-primary" type="submit" name="load_source" value="session">Session</button>
+                        <button class="btn btn-outline-primary" type="submit" name="load_source" value="cookies">Cookies</button>
+                        <button class="btn btn-outline-primary" type="submit" name="load_source" value="mysql">MySQL</button>
+                    </div>
                 </div>
 
                 <?php if (is_array($message) && isset($message['type'], $message['text'])): ?>
@@ -84,7 +85,7 @@
                     <?php echo fieldError($errors, 'address2'); ?>
                 </div>
 
-                <button type="submit" class="btn btn-primary w-100">Save application</button>
+                <button type="submit" class="btn btn-primary w-100">Submit</button>
             </form>
         </div>
     </div>
